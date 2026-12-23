@@ -4,15 +4,16 @@ import * as C from './core.js';
 import { toCSV } from './mfcsv.js';
 import { INVOICES } from './masters.js';
 
-const depQ = q => (q.dep === undefined || q.dep === '*' ? null : q.dep), plain = v => (v === null || v === undefined ? '' : v);
+export const depQ = q => (q.dep === undefined || q.dep === '*' ? null : q.dep), plain = v => (v === null || v === undefined ? '' : v);
 const enc = encodeURIComponent;
 let sheet = null; // 画面に出ている表（CSV出力用）
-const tools = () => h`<button data-act="sheetCsv">CSV</button><button data-act="print">印刷・PDF</button>`;
+export const setSheet = s => { sheet = s; };
+export const tools = () => h`<button data-act="sheetCsv">CSV</button><button data-act="print">印刷・PDF</button>`;
 acts.print = () => window.print();
 acts.sheetCsv = async () => { if (sheet) await saveFile(`${sheet.name}_${safe(S.office.name)}_${stamp()}.csv`, '\uFEFF' + toCSV([sheet.head, ...sheet.rows]), 'text/csv'); };
-const phead = t => h`<div class="phead"><b>${t}</b><span>${S.office.name}　${jd(S.period.start)}〜${jd(S.period.end)}　（${S.office.taxMode === 'excl' ? '税抜' : '税込'}・単位：円）</span></div>`;
-const dates = q => h`<label>開始日<input type="date" name="from" value="${q.from || S.period.start}" min="${S.period.start}" max="${S.period.end}" data-on="filter"></label><label>終了日<input type="date" name="to" value="${q.to || S.period.end}" min="${S.period.start}" max="${S.period.end}" data-on="filter"></label>`;
-const range = q => ({ from: q.from >= S.period.start && q.from <= S.period.end ? q.from : S.period.start, to: q.to >= S.period.start && q.to <= S.period.end ? q.to : S.period.end });
+export const phead = t => h`<div class="phead"><b>${t}</b><span>${S.office.name}　${jd(S.period.start)}〜${jd(S.period.end)}　（${S.office.taxMode === 'excl' ? '税抜' : '税込'}・単位：円）</span></div>`;
+export const dates = q => h`<label>開始日<input type="date" name="from" value="${q.from || S.period.start}" min="${S.period.start}" max="${S.period.end}" data-on="filter"></label><label>終了日<input type="date" name="to" value="${q.to || S.period.end}" min="${S.period.start}" max="${S.period.end}" data-on="filter"></label>`;
+export const range = q => ({ from: q.from >= S.period.start && q.from <= S.period.end ? q.from : S.period.start, to: q.to >= S.period.start && q.to <= S.period.end ? q.to : S.period.end });
 const stSeg = q => h`<div class="seg">${[['BS', '貸借対照表'], ['PL', '損益計算書']].map(([k, t]) => h`<a class="${(q.st || 'PL') === k ? 'on' : ''}" href="#/${route.name}?${new URLSearchParams({ ...q, st: k })}">${t}</a>`)}</div><input type="hidden" name="st" value="${q.st || 'PL'}">`;
 function table(name, cols, rows, link) {
   sheet = { name, head: ['科目', ...cols], rows: rows.map(r => [(r.type === 'sub' ? '　' : '') + r.label, ...(r.v || [])].map(plain)) };
@@ -24,16 +25,6 @@ views.compare = { title: '前期比較', tools, view: ({ q }) => { const st = q.
 views.dept = { title: '部門別集計', tools, view: ({ q }) => { const t = C.byDepartment(S.office, S.journals, S.period, range(q)); return h`<form class="filter card"><div class="fields">${dates(q)}</div></form>${table('部門別損益', t.cols, t.rows)}`; } };
 views.cash = { title: '資金繰り', tools, view: () => { const c = C.cashFlow(S.office, S.journals, S.period), z = m => [...m].map(([a, v]) => ({ type: 'acc', label: a, v })), sum = m => c.cols.map((_, i) => [...m.values()].reduce((a, v) => a + v[i], 0)); return h`<p class="mut">現預金が動いた仕訳を、相手科目ごとに月別で集計した実績です。</p>${table('資金繰り実績', c.cols, [{ type: 'result', label: '月初残高', v: c.opens }, { type: 'cat', label: '入金' }, ...z(c.inn), { type: 'total', label: '入金合計', v: sum(c.inn) }, { type: 'cat', label: '出金' }, ...z(c.out), { type: 'total', label: '出金合計', v: sum(c.out) }, { type: 'result', label: '収支差額', v: c.net }, { type: 'grand', label: '月末残高', v: c.closes }])}`; } };
 views.partner = { title: '取引先別集計', tools, view: ({ q }) => { const r = range(q), k = q.kind || 'sales', l = C.byPartner(S.office, S.journals, S.period, k, r), t = l.reduce((a, x) => a + x[1], 0); return h`<form class="filter card"><div class="fields"><label>集計<select name="kind" data-on="filter">${opt([['sales', '売上（収入先）'], ['cost', '仕入・経費（支払先）']], k)}</select></label>${dates(q)}</div></form>${table(k === 'sales' ? '売上_取引先別' : '費用_取引先別', ['金額'], [...l.map(([p, v]) => ({ type: 'acc', label: p || '取引先なし', v: [v] })), { type: 'grand', label: '合計', v: [t] }])}`; } };
-
-views.ledger = { title: '出納帳・元帳', tools, view: ({ q }) => {
-  const o = S.office, a = q.a && o._acc.has(q.a) ? q.a : o.accounts.find(x => x.cat === 'cash')?.name || o.accounts[0].name, r = range(q), subs = [...new Set([...(o._acc.get(a).subs), ''])], bySub = !!q.sub, L = C.ledger(o, S.journals, S.period, a, { ...r, dep: depQ(q), sub: bySub ? q.s || '' : undefined }), name = bySub ? '補助元帳' : o._acc.get(a).cat === 'cash' ? '現預金出納帳' : '総勘定元帳';
-  sheet = { name: `${name}_${a}`, head: ['取引日', '取引No', '相手科目', '相手補助科目', '摘要', '税区分', '借方金額', '貸方金額', '残高'], rows: [['', '', '', '', '繰越', '', '', '', L.open], ...L.rows.map(p => [jd(p.j.date), p.j.no, p.counter, p.csub, p.l.r, p.auto ? '消費税' : p.s.t, p.dr, p.cr, p.bal])] };
-  const cash = o._acc.get(a).cat === 'cash', max = 1500, rows = L.rows.slice(0, max);
-  return h`<form class="filter card"><div class="fields"><label>勘定科目<select name="a" data-on="ldAcc">${opt(o.accounts.map(x => x.name), a)}</select></label><label class="chk"><input type="checkbox" name="sub" value="1" ${checked(bySub)} data-on="filter">補助科目で絞る</label>${bySub && h`<label>補助科目<select name="s" data-on="filter">${opt(subs.map(s => [s, s || '補助科目なし']), q.s || '')}</select></label>`}${dates(q)}<label>部門${deps(q.dep)}</label></div></form>
-  <div class="card nopad">${phead(`${name}　${a}${bySub ? `（${q.s || '補助科目なし'}）` : ''}`)}<div class="scroll"><table class="grid ld"><thead><tr><th>日付</th><th>相手科目</th><th>摘要</th><th class="n">${cash ? '入金' : '借方'}</th><th class="n">${cash ? '出金' : '貸方'}</th><th class="n">残高</th></tr></thead><tbody><tr class="total"><td></td><td></td><td>繰越</td><td></td><td></td><td class="n">${num(L.open)}</td></tr>${rows.map(p => h`<tr data-act="go" data-arg="entry/${p.j.id}"><td>${jd(p.j.date)}<small>No.${p.j.no}</small></td><td>${p.counter}<small>${p.csub}</small></td><td>${p.l.r}<small>${p.auto ? '消費税' : p.s.t !== '対象外' ? p.s.t : ''}</small></td><td class="n">${p.dr ? num(p.dr) : ''}</td><td class="n">${p.cr ? num(p.cr) : ''}</td><td class="n">${num(p.bal)}</td></tr>`)}<tr class="grand"><td></td><td></td><td>合計</td><td class="n">${num(L.dr)}</td><td class="n">${num(L.cr)}</td><td class="n">${num(L.close)}</td></tr></tbody></table></div>${L.rows.length > max && h`<p class="note">画面には先頭${max.toLocaleString()}行を表示しています（全${L.rows.length.toLocaleString()}行）。CSVには全行が入ります。</p>`}</div>`;
-} };
-acts.ldAcc = (_, el) => go('ledger?' + new URLSearchParams({ a: el.value, from: el.form.from.value, to: el.form.to.value })); acts.go = p => go(p);
-
 // ---- 固定資産 ----
 const calc = x => { try { return C.depreciation(x, S.period); } catch (e) { return { err: e.message, open: 0, dep: 0, close: 0 }; } };
 views.assets = { title: '固定資産台帳', tools: () => h`${tools()}<button class="primary" data-act="asEdit">資産を登録</button>`, view: () => {

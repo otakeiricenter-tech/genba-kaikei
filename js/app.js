@@ -1,4 +1,4 @@
-import './v-entry.js'; import './v-reports.js'; import './v-settings.js';
+import './v-entry.js'; import './v-reports.js'; import './v-ledger.js'; import './v-settings.js';
 import { load, render, $, S, toast } from './ui.js';
 import { chan } from './db.js';
 let stale = false;

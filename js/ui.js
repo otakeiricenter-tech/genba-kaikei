@@ -127,9 +127,10 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === 'Enter' && !e.ctrlKey && e.target.matches?.('.entry input:not([type=file]):not([type=checkbox])')) { e.preventDefault(); nextField(e.target); }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && route.name === 'entry') { e.preventDefault(); e.target.blur(); setTimeout(() => acts.saveEntry?.()); }
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id?.startsWith('led-')) { e.preventDefault(); const w = e.target.id[4]; e.target.blur(); setTimeout(() => acts.ledSave?.(w)); }
 });
-function nextField(el) { const id = el.id; setTimeout(() => { const l = $$('.entry input:not([type=file]):not([type=checkbox]), .entry select, .entry button.primary').filter(x => x.offsetParent), i = l.findIndex(x => (id ? x.id === id : x === el)); l[i + 1]?.focus(); }); }
-export const combo = (kind, id, value, o = {}) => h`<input id="${id}" data-combo="${kind}" data-acc="${o.acc || ''}" ${new Raw(o.on ? `data-on="${o.on}"` : '')} data-arg="${o.arg || ''}" value="${value || ''}" placeholder="${o.ph || ''}" autocomplete="off" autocapitalize="off" aria-label="${o.label || o.ph || ''}">`;
+function nextField(el) { const id = el.id; setTimeout(() => { const l = $$('.entry input:not([type=file]):not([type=checkbox]), .entry select, .entry button.primary').filter(x => x.offsetParent && (x === el || (id && x.id === id) || !x.dataset.skip)), i = l.findIndex(x => (id ? x.id === id : x === el)); l[i + 1]?.focus(); }); }
+export const combo = (kind, id, value, o = {}) => h`<input id="${id}" data-combo="${kind}" data-acc="${o.acc || ''}" ${new Raw(o.on ? `data-on="${o.on}"` : '')} data-arg="${o.arg || ''}" ${new Raw(o.skip ? 'data-skip="1"' : '')} value="${value || ''}" placeholder="${o.ph || ''}" autocomplete="off" autocapitalize="off" aria-label="${o.label || o.ph || ''}">`;
 
 // ---- イベントの振り分け ----
 const run = async (n, arg, el, e) => { try { await acts[n]?.(arg, el, e); } catch (x) { console.error(x); toast(x.message || '処理できませんでした。', true); } };

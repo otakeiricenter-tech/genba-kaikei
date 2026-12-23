@@ -215,6 +215,14 @@ export function compare(office, journals, period, st, o = {}) {
   return { cols: ['当期', '前期', '増減'], rows: statement(office, st, vecs, 3), prev };
 }
 
+// 元帳の1行の入力から仕訳を作る。base があればその li 行目（自科目が k 側）を置き換える
+export function ledgerJournal(base, li, k, x) {
+  const j = base ? structuredClone(base) : { id: null, no: null, lines: [], memo: '', tags: [], types: [], adj: false, files: [] };
+  const v = x.dr || x.cr, was = base?.lines[li], put = (s, o) => { const r = { ...s, v }; if (!o || o.v !== v || o.t !== r.t || (o.inv || '') !== (r.inv || '') || o.a !== r.a) delete r.x; return r; };
+  const own = put(x.own, was?.[k]), opp = put(x.opp, was?.[k === 'd' ? 'c' : 'd']);
+  j.date = x.date; j.lines[base ? li : 0] = x.dr ? { d: own, c: opp, r: x.r } : { d: opp, c: own, r: x.r };
+  return j;
+}
 export function ledger(office, journals, period, a, o = {}) {
   const from = o.from || period.start, to = o.to || period.end, sg = sideOf(office, a) === 'D' ? 1 : -1;
   let bal = 0; const rows = [];

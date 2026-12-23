@@ -88,24 +88,31 @@ acts.edKind = k => { const was = ed.kind; ed.kind = k; if ((was === 'out') !== (
 acts.lineAdd = () => { const t = C.totals(ed.j), n = { d: blank(), c: blank(), r: ed.j.lines.at(-1).r }, x = t.d - t.c; if (x > 0) n.c.v = x; if (x < 0) n.d.v = -x; ed.j.lines.push(n); render(); };
 acts.lineDel = i => { ed.j.lines.splice(+i, 1); render(); };
 acts.edClear = () => { const was = ed.old; ed = null; was ? history.length > 1 ? history.back() : go('journal') : render(); };
+const checkJournal = (j, old) => { const o = S.office, err = C.validate(o, j); if (old && o.lockDate && old.date <= o.lockDate) err.push('入力制限中の期間の仕訳は変更できません。'); return err; };
+// 検査して保存する。新規は採番し、連携済みの修正は印を付ける。戻り値はエラーの一覧
+export async function commitJournal(j, old, addFiles = [], delFiles = []) {
+  const o = S.office, err = checkJournal(j, old); if (err.length) return err;
+  for (const l of j.lines) for (const s of [l.d, l.c]) { if (!s) continue; const a = o._acc.get(s.a); if (s.s && !a.subs.includes(s.s)) a.subs.push(s.s); if (s.dep && !o.departments.some(d => d.name === s.dep)) o.departments.push({ name: s.dep }); if (s.p && !o.partners.some(d => d.name === s.p)) o.partners.push({ name: s.p, kana: '' }); }
+  if (!old) { j.id = C.uid(); j.st = 'new'; } else markEdited(old, j);
+  if (!old || C.periodOf(o, old.date) !== C.periodOf(o, j.date)) j.no = C.nextNo(o, S.journals.filter(x => x !== old), j.date);
+  j.files = [...(j.files || []).filter(f => !delFiles.includes(f)), ...addFiles.map(f => f.id)];
+  await saveJournals([j], [], addFiles.map(f => ({ ...f, office: o.id })), delFiles);
+  return [];
+}
 acts.saveEntry = async () => {
-  if (!ed || ed.busy) return; const j = structuredClone(ed.j), o = S.office, filled = s => s && (s.a || s.v);
+  if (!ed || ed.busy) return; const j = structuredClone(ed.j), filled = s => s && (s.a || s.v);
   j.lines = j.lines.map(l => ({ d: filled(l.d) ? l.d : null, c: filled(l.c) ? l.c : null, r: l.r })).filter(l => l.d || l.c);
-  const err = C.validate(o, j); if (ed.old && o.lockDate && ed.old.date <= o.lockDate) err.push('入力制限中の期間の仕訳は変更できません。');
+  const old = ed.old, err = checkJournal(j, old);
   if (err.length) { $('#e-err').innerHTML = h`${err.map(e => h`<div>${e}</div>`)}`.s; $('#e-err').scrollIntoView({ block: 'nearest' }); return; }
   ed.busy = true;
   try {
-    for (const l of j.lines) for (const s of [l.d, l.c]) { if (!s) continue; const a = o._acc.get(s.a); if (s.s && !a.subs.includes(s.s)) a.subs.push(s.s); if (s.dep && !o.departments.some(d => d.name === s.dep)) o.departments.push({ name: s.dep }); if (s.p && !o.partners.some(d => d.name === s.p)) o.partners.push({ name: s.p, kana: '' }); }
-    const old = ed.old; if (!old) { j.id = C.uid(); j.st = 'new'; } else markEdited(old, j);
-    if (!old || C.periodOf(o, old.date) !== C.periodOf(o, j.date)) j.no = C.nextNo(o, S.journals.filter(x => x !== old), j.date);
-    j.files = [...(j.files || []).filter(f => !ed.delFiles.includes(f)), ...ed.addFiles.map(f => f.id)];
-    await saveJournals([j], [], ed.addFiles.map(f => ({ ...f, office: o.id })), ed.delFiles);
+    await commitJournal(j, old, ed.addFiles, ed.delFiles);
     toast(old ? '更新しました' : `No.${j.no} を登録しました`);
     if (old) { ed = null; history.length > 1 ? history.back() : go('journal'); }
     else { const kind = ed.kind, keep = j.lines[0], cash = kind === 'out' ? 'c' : 'd'; startEntry(fresh(j.date), { kind }); if (j.lines.length === 1 && keep[cash]) { const s = ed.j.lines[0][cash]; s.a = keep[cash].a; s.s = keep[cash].s; s.t = keep[cash].t; } await render(); $('.entry .amt input, .entry .line input')?.focus(); }
   } finally { if (ed) ed.busy = false; }
 };
-const lockChk = l => { if (S.office.lockDate && l.some(j => j.date <= S.office.lockDate)) throw new Error('入力制限中の期間の仕訳は変更できません。'); };
+export const lockChk = l => { if (S.office.lockDate && l.some(j => j.date <= S.office.lockDate)) throw new Error('入力制限中の期間の仕訳は変更できません。'); };
 acts.delOne = async () => { const old = ed.old; lockChk([old]); if (!await confirmDlg('仕訳の削除', `No.${old.no} を削除します。元に戻せません。${old.st !== 'new' ? 'マネフォ側の仕訳は自動では消えません。' : ''}`, '削除する', true)) return; await deleteJournals([old]); ed = null; toast('削除しました'); go('journal'); };
 acts.dupOne = () => { const j = structuredClone(ed.j); Object.assign(j, { id: null, no: null, files: [], st: undefined, types: [] }); delete j.osig; delete j.ono; delete j.batch; delete j.createdAt; startEntry(j, { mode: ed.mode, kind: ed.kind }); go('entry'); toast('複製しました。内容を確認して登録してください'); };
 acts.fileAdd = async (_, el) => {

@@ -99,3 +99,16 @@ test('端末間の統合: 新しい方を採用し、削除と番号重複を処
   C.renumber(r.office, r.journals); eq(r.journals.map(j => j.no).sort(), [1, 2]);
 });
 test('CSV: 番号だけの空行は無視', () => { const r = M.readMF('取引No,取引日,借方勘定科目,借方金額(円),貸方勘定科目,貸方金額(円)\n1,2026/9/1,会議費,1,現金,1\n2,,,,,\n'); eq([r.journals.length, r.errors.length], [1, 0]); });
+
+test('元帳からの入力と修正: 貸借の向き、複合仕訳の1行、税額指定の扱い', () => {
+  const o = mk(), p = o.periods[0], e = (own, opp, x) => ({ date: '2026-05-01', own, opp, r: 'メモ', dr: 0, cr: 0, ...x });
+  const a = C.ledgerJournal(null, undefined, undefined, e(S('現金', 0), S('消耗品費', 0, '課税仕入 10%'), { cr: 1100 }));
+  assert.equal(a.lines[0].d.a, '消耗品費'); assert.equal(a.lines[0].c.a, '現金'); assert.equal(a.lines[0].d.v, 1100); eq(C.validate(o, a), []);
+  // 複合仕訳: 対象の行だけが変わり、元の仕訳は変わらない
+  const b = J('2026-04-10', [[S('消耗品費', 1100, '課税仕入 10%', { x: 99 }), S('現金', 1100)], [S('通信費', 500, '課税仕入 10%'), S('現金', 500)]], { memo: '元' }), keep = structuredClone(b), l = b.lines[0];
+  const same = C.ledgerJournal(b, 0, 'c', e(l.c, l.d, { cr: 1100 })); assert.equal(same.lines[0].d.x, 99); assert.equal(same.memo, '元'); eq(same.lines[1], b.lines[1]); assert.equal(same.id, b.id);
+  const c = C.ledgerJournal(b, 0, 'c', e(l.c, l.d, { cr: 2200 })); assert.equal(c.lines[0].d.x, undefined); assert.equal(c.lines[0].d.v, 2200); eq(C.validate(o, c), []); eq(b, keep);
+  // 出金から入金へ直すと借方・貸方が入れ替わる
+  const r = C.ledgerJournal(b, 0, 'c', e(l.c, l.d, { dr: 1100 })); assert.equal(r.lines[0].d.a, '現金'); assert.equal(r.lines[0].c.a, '消耗品費');
+  assert.equal(C.ledger(o, [r], p, '現金').close, 600);
+});
